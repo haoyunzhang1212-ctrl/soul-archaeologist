@@ -109,6 +109,47 @@ def cmd_chat(args):
         history.append({"role": "assistant", "content": ans})
 
 
+def cmd_interview(args):
+    """冷启动采访：没有日记也能开始——考古学家提问，你的回答直接变成日记语料。"""
+    from datetime import date
+    from src import llm, self_model, config
+    m = self_model.load()
+    summary = self_model.summary_for_chat(m) if m.get("version") else "（还一无所知，从零开始认识这个人）"
+    path = config.DATA_DIR / "采访自述.md"
+    asked, saved = [], 0
+    print("冷启动采访模式：它问，你答；每条回答都会存成带日期的日记语料。")
+    print("答得越具体越好。空行 / exit 结束。\n")
+    system = (
+        "你是灵魂考古学家，正在采访一个想认识自己的人。基于已有了解和本次已问过的问题，"
+        "提出下一个问题：具体、开放、一次只问一件事，优先钓出有信息量的自述"
+        "（关键经历、反复出现的情绪、在乎与恐惧、转折点）。别问空泛的"
+        "「你的价值观是什么」，要问「上一次你熬夜到天亮是为了什么」这种。只输出问题本身。")
+    while True:
+        user = (f"# 已有了解\n{summary}\n\n# 本次已问\n"
+                + ("\n".join(asked) if asked else "（无）"))
+        try:
+            q = llm.chat(system, [{"role": "user", "content": user}],
+                         max_tokens=2000, effort="low").strip()
+        except Exception as e:
+            print(f"出题失败：{e}")
+            break
+        print(f"考古学家> {q}")
+        try:
+            a = input("你> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if not a or a.lower() in ("exit", "quit"):
+            break
+        asked.append(q)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(f"\n{date.today().strftime('%Y年%m月%d日')}\n[被问到] {q}\n{a}\n")
+        saved += 1
+        print()
+    if saved:
+        print(f"\n已存 {saved} 条问答 -> data/diary/{path.name}")
+        print("接着运行：python soul.py ingest && python soul.py update-model")
+
+
 def cmd_twin(args):
     from src import twin
     if args.rebuild_style:
@@ -149,6 +190,8 @@ def main():
     sp.add_argument("--public", action="store_true", help="对外分享版：不引原文、不出现真实人名")
     sp.set_defaults(func=cmd_dialogue)
     sp = sub.add_parser("chat"); sp.set_defaults(func=cmd_chat)
+    sp = sub.add_parser("interview", help="冷启动采访：没有日记也能开始积累语料")
+    sp.set_defaults(func=cmd_interview)
     sp = sub.add_parser("twin"); sp.add_argument("--rebuild-style", action="store_true",
         help="重新提炼说话风格卡"); sp.set_defaults(func=cmd_twin)
     sp = sub.add_parser("learn"); sp.set_defaults(
