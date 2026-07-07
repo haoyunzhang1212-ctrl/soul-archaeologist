@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>冷启动采访</title>
+<style>
+  :root{--bg:#fff;--surface:#f7f8f8;--ink:#0d0d0d;--muted:#6b7280;--faint:#9aa3a8;
+    --line:#ececec;--mint:#10a37f;--mint-soft:#e7f7f1;--deep:#0f4c5c}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--surface);color:var(--ink);display:flex;flex-direction:column}
+  header{background:var(--bg);border-bottom:1px solid var(--line);padding:14px 18px;
+    display:flex;align-items:center;gap:12px}
+  .who{flex:1}
+  .who .name{font-size:15px;font-weight:600}
+  .who .st{font-size:12px;color:var(--muted)}
+  #absorb{font-size:12px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);
+    background:var(--bg);cursor:pointer;color:var(--muted)}
+  #absorb:hover{border-color:var(--mint);color:var(--mint)}
+  #msgs{flex:1;overflow-y:auto;padding:20px 14px 12px;max-width:680px;width:100%;margin:0 auto}
+  .row{display:flex;margin-bottom:10px}
+  .row.me{justify-content:flex-end}
+  .b{max-width:80%;padding:10px 14px;border-radius:14px;line-height:1.7;font-size:14.5px;
+    white-space:pre-wrap;word-break:break-word}
+  .row.me .b{background:var(--mint-soft);border:1px solid #d5efe6;border-bottom-right-radius:4px}
+  .row.bot .b{background:var(--bg);border:1px solid var(--line);border-bottom-left-radius:4px}
+  .sys{font-size:12px;color:var(--faint);text-align:center;margin:8px 0}
+  .typing{color:var(--faint);font-size:13px;padding:6px 2px}
+  .typing i{display:inline-block;width:4px;height:4px;border-radius:50%;background:var(--faint);
+    margin-right:3px;animation:p 1.1s infinite ease-in-out}
+  .typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+  @keyframes p{0%,60%,100%{opacity:.3}30%{opacity:1}}
+  .inputbar{background:var(--bg);border-top:1px solid var(--line);padding:10px 14px 14px}
+  .wrap{max-width:680px;margin:0 auto;display:flex;gap:10px;align-items:flex-end}
+  textarea{flex:1;border:1px solid var(--line);border-radius:12px;padding:10px 14px;
+    font:inherit;font-size:14.5px;resize:none;outline:none;max-height:160px;background:var(--surface)}
+  textarea:focus{border-color:var(--mint)}
+  button.send{width:38px;height:38px;border:none;border-radius:50%;background:var(--mint);
+    color:#fff;font-size:17px;cursor:pointer;flex-shrink:0}
+  button:disabled{opacity:.45}
+</style>
+</head>
+<body>
+<header>
+  <div class="who">
+    <div class="name">冷启动采访</div>
+    <div class="st">它问，你答；每条回答都会变成你的日记语料 · <span id="n">已存 0 条</span></div>
+  </div>
+  <button id="absorb" title="把攒下的问答向量化入库并更新自我模型">吸收进模型</button>
+</header>
+<div id="msgs">
+  <div class="sys">答得越具体越好——细节和故事比结论有营养。想跳过这题就答「换一个」。</div>
+</div>
+<div class="inputbar">
+  <div class="wrap">
+    <textarea id="q" rows="1" placeholder="等第一个问题…"></textarea>
+    <button class="send" id="send" disabled>↑</button>
+  </div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+let asked=[],curQ="",saved=0,busy=false;
+function esc(s){return s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
+function bubble(role,text){
+  const r=document.createElement("div");r.className="row "+(role==="me"?"me":"bot");
+  r.innerHTML=`<div class="b">${esc(text)}</div>`;
+  $("#msgs").appendChild(r);$("#msgs").scrollTop=$("#msgs").scrollHeight;return r;
+}
+function typing(){
+  const r=document.createElement("div");r.className="row bot";
+  r.innerHTML=`<div class="b typing"><i></i><i></i><i></i></div>`;
+  $("#msgs").appendChild(r);$("#msgs").scrollTop=$("#msgs").scrollHeight;return r;
+}
+async function next(payload){
+  busy=true;$("#send").disabled=true;
+  const t=typing();
+  try{
+    const d=await(await fetch("/api/interview",{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})).json();
+    t.remove();
+    if(!d.ok)throw new Error(d.msg||"出错了");
+    curQ=d.question;asked.push(curQ);
+    bubble("bot",curQ);
+    $("#q").placeholder="你的回答…（Enter 发送，Shift+Enter 换行）";
+  }catch(e){t.remove();bubble("bot","⚠️ "+e.message+"（刷新重试）");}
+  busy=false;$("#send").disabled=false;
+}
+async function send(){
+  const a=$("#q").value.trim();
+  if(busy||!a||!curQ)return;
+  $("#q").value="";$("#q").style.height="auto";
+  bubble("me",a);
+  const skip=/^换一个|^跳过|^pass$/i.test(a);
+  if(!skip){saved++;$("#n").textContent=`已存 ${saved} 条`;}
+  await next(skip?{asked}:{question:curQ,answer:a,asked});
+}
+$("#absorb").onclick=async()=>{
+  if(!saved){alert("先答几题再吸收～");return;}
+  $("#absorb").textContent="吸收中…";
+  try{
+    const d=await(await fetch("/api/refresh",{method:"POST"})).json();
+    $("#absorb").textContent=d.ok?`已吸收（新增 ${d.new} 条）`:"失败，重试";
+  }catch(e){$("#absorb").textContent="失败，重试";}
+  setTimeout(()=>$("#absorb").textContent="吸收进模型",4000);
+};
+const ta=$("#q");
+ta.addEventListener("input",()=>{ta.style.height="auto";ta.style.height=Math.min(ta.scrollHeight,160)+"px";});
+ta.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}});
+$("#send").onclick=send;
+next({asked:[]});
+</script>
+</body>
+</html>

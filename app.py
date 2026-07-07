@@ -236,6 +236,42 @@ def chat_page():
     return Response(html, mimetype="text/html")
 
 
+@app.post("/api/interview")
+def api_interview():
+    """冷启动采访：上一题的回答存成日记语料，返回下一题（仅本机可用）。"""
+    from datetime import date as _date
+    from src import llm, self_model
+    data = request.get_json(force=True)
+    q_prev = (data.get("question") or "").strip()
+    a_prev = (data.get("answer") or "").strip()
+    asked = data.get("asked") or []
+    if q_prev and a_prev:
+        path = config.DATA_DIR / "采访自述.md"
+        with path.open("a", encoding="utf-8") as f:
+            f.write(f"\n{_date.today().strftime('%Y年%m月%d日')}\n[被问到] {q_prev}\n{a_prev}\n")
+    try:
+        m = self_model.load()
+        summary = self_model.summary_for_chat(m) if m.get("version") else "（还一无所知，从零开始认识这个人）"
+        system = (
+            "你是灵魂考古学家，正在采访一个想认识自己的人。基于已有了解和本次已问过的问题，"
+            "提出下一个问题：具体、开放、一次只问一件事，优先钓出有信息量的自述"
+            "（关键经历、反复出现的情绪、在乎与恐惧、转折点）。别问空泛的"
+            "「你的价值观是什么」，要问「上一次你熬夜到天亮是为了什么」这种。只输出问题本身。")
+        user = (f"# 已有了解\n{summary}\n\n# 本次已问\n"
+                + ("\n".join(asked) if asked else "（无）"))
+        q = llm.chat(system, [{"role": "user", "content": user}],
+                     max_tokens=2000, effort="low").strip()
+        return jsonify(ok=True, question=q)
+    except Exception as e:
+        return jsonify(ok=False, msg=f"出错了：{e}")
+
+
+@app.get("/interview")
+def interview_page():
+    html = (config.ROOT / "web" / "interview.html").read_text(encoding="utf-8")
+    return Response(html, mimetype="text/html")
+
+
 @app.post("/api/theme")
 def api_theme():
     from src import chat
