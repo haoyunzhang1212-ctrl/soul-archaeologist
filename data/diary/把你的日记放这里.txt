@@ -1,0 +1,1 @@
+把 .docx / .txt / .md 格式的日记放进这个文件夹，然后运行 python soul.py ingest

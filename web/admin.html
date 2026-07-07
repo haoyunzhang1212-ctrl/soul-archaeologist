@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>分身后台</title>
+<style>
+  :root{--bg:#fff;--surface:#f7f8f8;--ink:#0d0d0d;--muted:#6b7280;--faint:#9aa3a8;
+    --line:#ececec;--mint:#10a37f;--mint-soft:#e7f7f1;--deep:#0f4c5c}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,"PingFang SC",sans-serif;background:var(--surface);
+    color:var(--ink);height:100vh;display:flex;flex-direction:column}
+  header{background:var(--bg);border-bottom:1px solid var(--line);padding:13px 20px;
+    display:flex;align-items:center;gap:10px}
+  header h1{font-size:15px}
+  header .n{font-size:12px;color:var(--muted)}
+  main{flex:1;display:flex;overflow:hidden}
+  .list{width:280px;border-right:1px solid var(--line);background:var(--bg);overflow-y:auto}
+  .sess{padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+  .sess:hover{background:var(--surface)}
+  .sess.active{background:var(--mint-soft)}
+  .sess .code{font-size:13.5px;font-weight:600}
+  .sess .code.anon{color:var(--muted);font-weight:500}
+  .sess .meta{font-size:11.5px;color:var(--faint);margin-top:3px}
+  .sess .prev{font-size:12px;color:var(--muted);margin-top:4px;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .view{flex:1;overflow-y:auto;padding:20px}
+  .empty{color:var(--faint);text-align:center;margin-top:80px;font-size:13px}
+  .row{display:flex;margin-bottom:8px}
+  .row.them{justify-content:flex-start}
+  .row.me{justify-content:flex-end}
+  .b{max-width:70%;padding:8px 12px;border-radius:12px;font-size:13.5px;line-height:1.6;
+    white-space:pre-wrap;word-break:break-word}
+  .them .b{background:var(--bg);border:1px solid var(--line)}
+  .me .b{background:var(--mint-soft);border:1px solid #d5efe6}
+  .lbl{font-size:11px;color:var(--faint);margin:0 0 10px}
+  #priv{margin-left:14px;font-size:12px;padding:5px 12px;border-radius:999px;border:1px solid var(--line);
+    background:var(--bg);cursor:pointer;color:var(--muted)}
+  #priv.on{background:var(--deep);color:#fff;border-color:var(--deep)}
+</style>
+</head>
+<body>
+<header>
+  <h1>分身后台 · 会话监控</h1>
+  <span class="n" id="count">加载中…</span>
+  <button id="priv">…</button>
+  <span class="n" style="margin-left:auto">15 秒自动刷新 ｜ 仅本机可见</span>
+</header>
+<main>
+  <div class="list" id="list"></div>
+  <div class="view" id="view"><div class="empty">← 选一个会话</div></div>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+let sessions=[],current=null;
+function esc(s){return s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
+function renderList(){
+  const el=$("#list");el.innerHTML="";
+  for(const s of sessions){
+    const d=document.createElement("div");
+    d.className="sess"+(current===s.code?" active":"");
+    const anon=s.code.startsWith("anon-");
+    const last=s.history.length?s.history[s.history.length-1].content.slice(0,40):"";
+    d.innerHTML=`<div class="code ${anon?"anon":""}">${anon?"陌生访客 "+s.code.slice(5,11):esc(s.code)}</div>
+      <div class="meta">${s.updated} · ${s.turns} 轮</div>
+      <div class="prev">${esc(last)}</div>`;
+    d.onclick=()=>{current=s.code;renderList();renderView();};
+    el.appendChild(d);
+  }
+  $("#count").textContent=sessions.length+" 个会话";
+}
+function renderView(){
+  const s=sessions.find(x=>x.code===current);
+  const v=$("#view");
+  if(!s){v.innerHTML='<div class="empty">← 选一个会话</div>';return;}
+  v.innerHTML=`<div class="lbl">${esc(s.code)} ｜ 左=对方，右=分身（你）</div>`;
+  for(const m of s.history){
+    const r=document.createElement("div");
+    r.className="row "+(m.role==="user"?"them":"me");
+    r.innerHTML=`<div class="b">${esc(m.content)}</div>`;
+    v.appendChild(r);
+  }
+  v.scrollTop=v.scrollHeight;
+}
+let hidden=false;
+async function load(){
+  try{
+    const d=await(await fetch("/api/admin/chats")).json();
+    hidden=!!d.hidden;
+    sessions=d.sessions||[];
+    const pv=$("#priv");
+    pv.textContent=hidden?"🔒 隐私模式开启中 · 点击恢复可见":"开启隐私模式（隐藏所有聊天）";
+    pv.className=hidden?"on":"";
+    if(hidden){
+      $("#list").innerHTML="";current=null;
+      $("#view").innerHTML='<div class="empty">🔒 隐私模式开启中<br><br>所有聊天内容对后台不可见（分身的记忆照常工作）。<br>点上方按钮恢复可见。</div>';
+      $("#count").textContent="";
+      return;
+    }
+    renderList();if(current)renderView();
+  }catch(e){$("#count").textContent="加载失败";}
+}
+$("#priv").onclick=async()=>{
+  await fetch("/api/admin/toggle_privacy",{method:"POST"});
+  load();
+};
+load();setInterval(load,15000);
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+openai>=1.30.0
+redis>=5.0.0
+python-docx>=1.1.0
+python-dotenv>=1.0.0
+numpy>=1.24.0
+flask>=3.0.0
+# 可选：若用 Anthropic 作为分析模型，取消下一行注释
+# anthropic>=0.40.0

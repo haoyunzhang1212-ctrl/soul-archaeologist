@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>数字分身</title>
+<style>
+  :root{
+    --bg:#ffffff; --surface:#f7f8f8; --ink:#0d0d0d; --muted:#6b7280;
+    --faint:#9aa3a8; --line:#ececec; --mint:#10a37f; --mint-soft:#e7f7f1;
+    --deep:#0f4c5c;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--surface);color:var(--ink);display:flex;flex-direction:column}
+  header{background:var(--bg);border-bottom:1px solid var(--line);padding:14px 18px;
+    display:flex;align-items:center;gap:12px}
+  .avatar{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#34d8b4,var(--deep));
+    color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:16px;
+    object-fit:cover;flex-shrink:0}
+  .who{flex:1}
+  .who .name{font-size:15px;font-weight:600}
+  .who .st{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
+  .dot{width:7px;height:7px;border-radius:50%;background:#2ecc71;display:inline-block}
+  #msgs{flex:1;overflow-y:auto;padding:20px 14px 12px;max-width:680px;width:100%;margin:0 auto}
+  .row{display:flex;margin-bottom:10px;align-items:flex-end;gap:8px}
+  .row.me{justify-content:flex-end}
+  .row .av{width:30px;height:30px;border-radius:50%;flex-shrink:0;
+    background:linear-gradient(135deg,#34d8b4,var(--deep));color:#fff;
+    display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;
+    object-fit:cover}
+  .b{max-width:75%;padding:10px 14px;border-radius:14px;line-height:1.65;font-size:14.5px;
+    white-space:pre-wrap;word-break:break-word}
+  .row.me .b{background:var(--mint-soft);border:1px solid #d5efe6;border-bottom-right-radius:4px}
+  .row.her .b{background:var(--bg);border:1px solid var(--line);border-bottom-left-radius:4px}
+  .typing{color:var(--faint);font-size:13px;padding:6px 2px}
+  .typing i{display:inline-block;width:4px;height:4px;border-radius:50%;background:var(--faint);
+    margin-right:3px;animation:p 1.1s infinite ease-in-out}
+  .typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+  @keyframes p{0%,60%,100%{opacity:.3}30%{opacity:1}}
+  .inputbar{background:var(--bg);border-top:1px solid var(--line);padding:10px 14px 14px}
+  .wrap{max-width:680px;margin:0 auto;display:flex;gap:10px;align-items:flex-end}
+  textarea{flex:1;border:1px solid var(--line);border-radius:12px;padding:10px 14px;
+    font:inherit;font-size:14.5px;resize:none;outline:none;max-height:120px;background:var(--surface)}
+  textarea:focus{border-color:var(--mint)}
+  button{width:38px;height:38px;border:none;border-radius:50%;background:var(--mint);
+    color:#fff;font-size:17px;cursor:pointer;flex-shrink:0}
+  button:disabled{opacity:.45}
+  footer{padding:6px;text-align:center;font-size:10.5px;color:#c8cdd0;background:var(--bg)}
+  /* 大字模式：链接加 &big=1（给眼睛不好的长辈） */
+  body.big .b{font-size:19px;line-height:1.8;max-width:85%}
+  body.big textarea{font-size:18px}
+  body.big .who .name{font-size:17px}
+  body.big button{width:46px;height:46px;font-size:20px}
+</style>
+</head>
+<body>
+<header>
+  <img class="avatar" src="/avatar" alt=""
+    onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'avatar',textContent:'我'}))">
+  <div class="who">
+    <div class="name">分身</div>
+    <div class="st"><span class="dot"></span>在线</div>
+  </div>
+</header>
+<div id="msgs"></div>
+<div class="inputbar">
+  <div class="wrap">
+    <textarea id="q" rows="1" placeholder="发消息…"></textarea>
+    <button id="send">↑</button>
+  </div>
+</div>
+<footer>digital twin</footer>
+<script>
+const $=s=>document.querySelector(s);
+const history=[]; let busy=false;
+const REL=new URLSearchParams(location.search).get("p")||"";  // 关系卡代号，如 /chat?p=xy
+// 匿名访客也分配一个稳定编号，服务端可存历史（刷新不丢、后台可见）
+let SID=localStorage.getItem("twin_sid");
+if(!SID){SID=Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>b.toString(16).padStart(2,"0")).join("");
+  localStorage.setItem("twin_sid",SID);}
+const CODE=REL||("anon-"+SID);
+if(new URLSearchParams(location.search).get("big"))document.body.classList.add("big");
+function esc(s){return s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
+const AV=`<img class="av" src="/avatar" alt="" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'av',textContent:'我'}))">`;
+function bubble(role,text){
+  const r=document.createElement("div");r.className="row "+(role==="me"?"me":"her");
+  r.innerHTML=(role==="me"?"":AV)+`<div class="b">${esc(text)}</div>`;
+  $("#msgs").appendChild(r);$("#msgs").scrollTop=$("#msgs").scrollHeight;return r;
+}
+function typing(){
+  const r=document.createElement("div");r.className="row her";
+  r.innerHTML=AV+`<div class="b typing"><i></i><i></i><i></i></div>`;
+  $("#msgs").appendChild(r);$("#msgs").scrollTop=$("#msgs").scrollHeight;return r;
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function fetchAnswer(q){
+  // 用一次性读取（微信安卓内置浏览器不支持流式），保活字节由服务端负责
+  const r=await fetch("/api/twin_public_stream",{method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({question:q,history,relation:CODE})});
+  if(!r.ok) throw new Error(await r.text());
+  return (await r.text()).replace(/​/g,"");
+}
+// 空行 = 分条；单换行 = 同一条消息内换行
+const splitMsgs=s=>s.split(/\n{2,}/).map(x=>x.trim()).filter(Boolean);
+async function send(q){
+  if(busy||!q.trim())return;
+  busy=true;$("#send").disabled=true;
+  bubble("me",q);
+  let t=typing();
+  try{
+    let ans="";
+    try{ans=await fetchAnswer(q);}
+    catch(e1){ans=await fetchAnswer(q);}   // 失败静默重试一次
+    const parts=splitMsgs(ans);
+    for(let i=0;i<parts.length;i++){
+      if(!t)t=typing();                    // 每条消息前都"正在输入…"
+      await sleep(300+Math.min(parts[i].length*45,2400));  // 打字时间随长度
+      t.remove();t=null;
+      bubble("her",parts[i]);
+    }
+    if(parts.length){history.push({role:"user",content:q});
+      history.push({role:"assistant",content:ans});}
+    else{if(t){t.remove();t=null;}bubble("her","（没打出来字…再发一次？）");}
+  }catch(e){if(t)t.remove();bubble("her","网不太好，再发一次？");}
+  busy=false;$("#send").disabled=false;
+}
+function renderHistory(h){
+  for(const m of h){
+    if(m.role==="user") bubble("me",m.content);
+    else splitMsgs(m.content).forEach(p=>bubble("her",p));
+  }
+}
+(async function restore(){
+  try{
+    const d=await(await fetch("/api/twin_history?p="+encodeURIComponent(CODE))).json();
+    if(d.history&&d.history.length){history.push(...d.history);renderHistory(d.history);}
+  }catch(e){}
+})();
+
+const ta=$("#q");
+ta.addEventListener("input",()=>{ta.style.height="auto";ta.style.height=Math.min(ta.scrollHeight,120)+"px";});
+ta.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();
+  const v=ta.value;ta.value="";ta.style.height="auto";send(v);}});
+$("#send").onclick=()=>{const v=ta.value;ta.value="";ta.style.height="auto";send(v);};
+</script>
+</body>
+</html>
